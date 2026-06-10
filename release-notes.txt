@@ -1,0 +1,48 @@
+========================================
+CrossFollow - Fallout 4 Crosshair Follow NPC
+========================================
+
+[Summary]
+Aim at any NPC, press L — your character automatically navigates to follow them.
+NPC walks, you walk. NPC stops, you stop.
+
+
+[Features]
+• One-key follow: press L to follow crosshair NPC
+• Real-time course correction: destination recalculated every 0.15s for smooth pursuit
+• Smart distance control: chase from >3m, stop within 0.6m
+• Auto-resume: if NPC walks away, tracking resumes automatically
+• Instant cancel: press L again, or any movement/jump/sneak to regain control
+
+
+[Installation]
+1. Place CrossFollow-Dev folder in your MO2 mods directory
+2. Enable CrossFollow-Dev in MO2
+3. Launch via F4SE
+4. Aim at NPC, press L
+
+
+[Requirements]
+• Fallout 4 1.10.163
+• F4SE 0.6.23+
+• LL FourPlay (crosshair detection plugin)
+• Mod Organizer 2 (recommended)
+
+
+[Technical]
+Built on F4SE key registration + LL_FourPlay crosshair detection.
+Movement engine: PathToReference navmesh navigation with high-frequency Timer (0.15s) interrupting previous path requests for real-time course correction.
+Player control handed to AI via SetPlayerAIDriven during following, restored immediately on cancel.
+
+
+[Source]
+The mod-dev/ directory includes full build environment and source:
+• create-follow-travel-esp.py — Python ESP builder (bethkit)
+• compile.ps1 — Caprica Papyrus compiler wrapper
+• apply-travel-esp.bat — one-click build
+• AGENTS.md — AI agent operator manual
+• EXPERIENCE.md — dev lessons (11 bugs documented)
+
+
+[License]
+MIT
