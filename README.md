@@ -2,6 +2,7 @@
 
 Press **L** to order the player character to follow the NPC under your crosshair.  
 Player navigates to the NPC in real-time; stops when within 0.6m and the NPC has stopped moving.
+
 This mod was developed entirely by Cursor; I haven’t had a hand in it at all.
 ## Requirements
 
