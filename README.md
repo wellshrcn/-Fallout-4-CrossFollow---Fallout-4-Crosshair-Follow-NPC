@@ -1,7 +1,7 @@
 # CrossFollow - Fallout 4 NPC Follow Mod
 
-Press **L** to order the player character to follow the NPC under your crosshair.  
-Player navigates to the NPC in real-time; stops when within 0.6m and the NPC has stopped moving.
+Press **L** to order the player character to follow the NPC under your crosshair.
+Player navigates to the NPC in real-time; stops when within 0.6m and the NPC has stopped moving.  
 If you encounter any bugs, please report them, or use Cursor to modify the code; the documentation explains this clearly, and the AI can understand it.
 
 ## Requirements
