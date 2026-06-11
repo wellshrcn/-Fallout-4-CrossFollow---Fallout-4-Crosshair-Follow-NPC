@@ -1,155 +1,254 @@
-# 开发环境详细指南
+# Fallout 4 Mod 开发环境搭建指南
 
-## 环境一览
+> 本文档写给 AI Agent（Cursor / Claude Code 等），指导如何从零搭建一个 Fallout 4 Papyrus Mod 的开发和编译环境。
+> 本文档与 `AGENTS.md`（操作协议）配套使用。
+
+---
+
+## 目录结构约定
 
 ```
 D:\f4\
-├── mod-dev\                         ← 开发脚本（你在这里编辑源码、编译、构建 ESP）
-│   ├── config.ps1                   ← 路径配置（顶部改 MOD_NAME 切换 mod）
-│   ├── compile.ps1                  ← 编译 Papyrus：.psc → .pex（自动选 Caprica）
-│   ├── create-follow-travel-esp.py  ← Python 脚本：用 bethkit 直接写 ESP 二进制
-│   ├── build-travel-esp.ps1         ← 单独构建 ESP 的 PowerShell 封装
-│   ├── apply-travel-esp.bat         ← 一键：ESP + 编译（双击运行）
-│   ├── setup-tools.ps1              ← 首次使用：下载 FO4Edit + Caprica
-│   ├── setup-script-sources.ps1     ← 首次使用：解包原版 .psc 头文件（~2400 个）
-│   ├── STATUS.md                    ← 开发日志 / Bug 历史
-│   ├── README.md                    ← 用户说明
-│   └── EXPERIENCE.md                ← 经验总结
+├── steam\steamapps\common\Fallout 4\     ← 游戏本体
+│   ├── f4se_loader.exe                   ← F4SE 启动器
+│   └── Data\Scripts\Source\              ← 原版 Papyrus 头文件（编译时的 import 源）
 │
-├── Mod Organizer 2\
-│   ├── ModOrganizer.exe             ← MO2 主程序
-│   └── mods\
-│       └── CrossFollow-Dev\               ← 当前开发的 mod
-│           ├── CrossFollow-Dev.esp        ← 编译时生成的插件
-│           └── Scripts\
-│               ├── Source\
-│               │   └── User\MyMod\  ← 脚本源码目录
-│               └── User\MyMod\      ← .pex 编译产物
+├── Mod Organizer 2\                       ← MO2 管理器
+│   ├── ModOrganizer.exe
+│   └── mods\                              ← 所有 mod 放在这
 │
-├── steam\steamapps\common\Fallout 4\
-│   ├── Fallout4.exe
-│   ├── f4se_loader.exe              ← 用这个启动游戏！
-│   └── Data\Scripts\Source\         ← 原版 Papyrus 头文件（编译时的 import 路径）
+├── tools\                                 ← 开发工具集（不通过 MO2 管理）
+│   ├── Caprica\                           ← Papyrus 编译器（推荐使用）
+│   │   ├── Caprica.exe
+│   │   └── Institute_Papyrus_Flags.flg
+│   ├── Champollion\                       ← PEX → PSC 反编译器（逆向分析用）
+│   ├── FO4Edit\                           ← ESP/ESM 编辑（xEdit）
+│   │   ├── xFOEdit64.exe
+│   │   └── BSArch64.exe                 ← BA2 解包工具
+│   └── script-sources\                    ← 反编译的原版脚本头文件（可选，编译慢）
+│       └── vanilla\
 │
-└── tools\
-    ├── Caprica\                      ← Papyrus 编译器（无需 CK）
-    └── FO4Edit\                      ← xEdit（ESP 编辑器）
+└── mod-dev\                               ← 开发辅助脚本（本文档所在目录）
+    ├── config.ps1                          ← **核心**：所有路径变量定义
+    ├── compile.ps1                         ← 编译脚本（支持 Caprica / CK 编译器）
+    ├── new-mod.ps1                         ← 快速创建新 mod 模板
+    ├── setup-tools.ps1                     ← 下载/安装工具
+    ├── setup-script-sources.ps1             ← 从游戏 ba2 提取原版脚本
+    ├── create-follow-travel-esp.py          ← Python ESP 构建（bethkit 库）
+    ├── AGENTS.md                           ← AI Agent 操作协议
+    └── ENVIRONMENT.md                      ← 本文档
 ```
 
-## 前置工具安装（全新环境执行一次）
+---
 
-### 1. 安装 7-Zip
+## 环境需求
 
-https://www.7-zip.org/
+| 工具 | 必需？ | 用途 |
+|------|--------|------|
+| **Fallout 4 + DLC** | ✅ | 游戏本体 |
+| **F4SE** (f4se.silverlock.org) | ✅ | 脚本扩展 |
+| **Mod Organizer 2** | ✅ | Mod 管理器 |
+| **Caprica** (Papyrus 编译器) | ✅ | 编译 `.psc` → `.pex` |
+| **FO4Edit (xEdit)** | 推荐 | ESP 查看/编辑 |
+| **Champollion** | 推荐 | 反编译别人的 mod 学 API |
+| **7-Zip** | 推荐 | 解压 ba2 等 |
+| **Python 3** (含 `pip install bethkit`) | 可选 | 用 Python 构建 ESP |
 
-### 2. 安装 Python
+---
 
-需要 Python 3.8+，并安装依赖：
+## Phase 1：确认游戏和工具已就绪
+
+### 1.1 验证游戏安装路径
+
+```
+D:\f4\steam\steamapps\common\Fallout 4\Fallout4.exe
+D:\f4\steam\steamapps\common\Fallout 4\f4se_loader.exe
+D:\f4\steam\steamapps\common\Fallout 4\Data\Scripts\Source\
+```
+
+### 1.2 验证编译工具
+
+```
+D:\f4\tools\Caprica\Caprica.exe
+D:\f4\tools\FO4Edit\xFOEdit64.exe
+D:\f4\tools\Champollion\Champollion.exe
+```
+
+如果 Caprica 不存在，从 https://github.com/Orvid/Caprica/releases 下载 `Caprica.zip`，解压到 `D:\f4\tools\Caprica\`。`Institute_Papyrus_Flags.flg` 可以从 CK 的 `Papyrus Compiler\` 目录复制，或从 `D:\f4\tools\Caprica\` 下的示例生成。
+
+---
+
+## Phase 2：理解 config.ps1（所有路径的唯一定义点）
+
+`D:\f4\mod-dev\config.ps1` 定义了整个项目的路径变量。**任何脚本都应通过 source 它来获取路径，不要硬编码。**
 
 ```powershell
+# 核心路径
+$F4_ROOT      = 'D:\f4\steam\steamapps\common\Fallout 4'   # 游戏目录
+$MO2_ROOT     = 'D:\f4\Mod Organizer 2'                     # MO2 目录
+$TOOLS_ROOT   = 'D:\f4\tools'                               # 工具目录
+$MOD_DEV_ROOT = 'D:\f4\mod-dev'                             # 开发脚本目录
+
+# 当前开发的 mod（修改此变量切换项目）
+$MOD_NAME     = 'CrossFollow-Dev'                           # MO2/mods 下的文件夹名
+
+# 派生路径
+$MOD_DIR      = "$MO2_ROOT\mods\$MOD_NAME"                  # mod 根目录
+$GAME_SOURCE  = "$F4_ROOT\Data\Scripts\Source"              # 原版头文件
+$CAPRICA      = "$TOOLS_ROOT\Caprica\Caprica.exe"           # 编译器
+$FO4EDIT      = "$TOOLS_ROOT\FO4Edit\xFOEdit64.exe"         # xEdit
+```
+
+---
+
+## Phase 3：创建新 Mod
+
+### 3.1 建目录结构
+
+用 `new-mod.ps1` 快速生成模板：
+
+```powershell
+powershell -NoProfile -File D:\f4\mod-dev\new-mod.ps1 -Name "My Awesome Mod" -AuthorPrefix MyMod
+```
+
+生成结构：
+
+```
+MO2\mods\Dev-My Awesome Mod\
+├── meta.ini                            ← MO2 识别
+└── Scripts\
+    ├── Source\User\MyMod\MyMod_MainScript.psc   ← 主脚本模板
+    └──                                      ← 编译产物 .pex 会输出到这
+```
+
+### 3.2 切换到新 Mod
+
+编辑 `D:\f4\mod-dev\config.ps1`，改 `$MOD_NAME`：
+
+```powershell
+$Global:MOD_NAME = 'Dev-My Awesome Mod'
+```
+
+---
+
+## Phase 4：写 Papyrus 脚本
+
+### 4.1 脚本结构
+
+```papyrus
+Scriptname User:MyMod:MyScript extends Quest
+
+Event OnInit()
+    Debug.Trace("MyMod: loaded", 0)
+EndEvent
+```
+
+### 4.2 关键约定
+
+- **所有 import 来自**：
+  1. `$MOD_DIR\Scripts\Source\`（你的 mod 的脚本，优先级最高）
+  2. `$F4_ROOT\Data\Scripts\Source\`（原版头文件）
+  3. 自动检测的 MCM / LL_FourPlay 等 mod 的脚本
+
+- **Custom Stub 文件**：如果需要非标准 native 函数签名，在 `$MOD_DIR\Scripts\Source\` 下放同名 `.psc` stub 文件，它们会覆盖原版。
+
+- **严禁修改** `$F4_ROOT\Data\Scripts\Source\` 下的任何文件。
+
+---
+
+## Phase 5：编译
+
+```powershell
+# 编译默认目标（FollowQuest.psc）
+powershell -NoProfile -File D:\f4\mod-dev\compile.ps1 -Compiler caprica
+
+# 编译指定文件
+powershell -NoProfile -File D:\f4\mod-dev\compile.ps1 -Compiler caprica -File "User\MyMod\MyScript.psc"
+
+# 用 Creation Kit 编译器（需安装 CK）
+powershell -NoProfile -File D:\f4\mod-dev\compile.ps1 -Compiler ck
+```
+
+### 5.1 编译失败常见错误
+
+| 错误 | 含义 | 修复 |
+|------|------|------|
+| `Unknown type 'XXX'` | import 路径找不到这个类 | 检查 config.ps1 的 import 路径 |
+| `Unresolved function name 'X'` | native 函数在 stub 里没声明 | 去对应的 stub `.psc` 补上，或去原版 Source 查真实签名 |
+| `Mismatched input '...' expecting ...` | 语法错误 | 检查括号、分号 |
+| `The file 'X.pex' is already in use` | 上次编译产物被锁定 | 关掉游戏重试 |
+
+---
+
+## Phase 6：ESP 构建（可选）
+
+### Python 方式
+
+```powershell
+# 安装依赖
 pip install bethkit
-```
 
-### 3. 下载 FO4Edit + Caprica
-
-```powershell
-cd D:\f4\mod-dev
-.\setup-tools.ps1
-```
-
-> 约 20MB，十几秒完成。
-
-### 4. 提取原版 Papyrus 头文件
-
-```powershell
-.\setup-script-sources.ps1
-```
-
-> 约 1 分钟，从 `Fallout4 - Misc.ba2` 中提取 `.pex` 并用 Champollion 反编译为 `.psc`。
-> 这一步**非必须**——当前 mod 只引用了少量原版类，Game.psc / Actor.psc 等核心头文件 FO4 自带了。
-> 当你需要 extends 更复杂的原版 class 时才需要。
-
-## 日常开发流程
-
-每当你修改了 **脚本** 或 **ESP 结构**，运行以下命令：
-
-### 只改脚本
-
-```powershell
-cd D:\f4\mod-dev
-.\compile.ps1
-```
-
-等价于：
-
-```powershell
-& D:\f4\tools\Caprica\Caprica.exe `
-    D:\f4\Mod Organizer 2\mods\CrossFollow-Dev\Scripts\Source\User\MyMod\FollowQuest.psc `
-    --game fallout4 `
-    -i "D:\f4\Mod Organizer 2\mods\CrossFollow-Dev\Scripts\Source;D:\f4\steam\steamapps\common\Fallout 4\Data\Scripts\Source" `
-    -o "D:\f4\Mod Organizer 2\mods\CrossFollow-Dev\Scripts" `
-    -f D:\f4\tools\Caprica\Institute_Papyrus_Flags.flg
-```
-
-编译产物：`Scripts\User\MyMod\FollowQuest.pex`
-
-### 只改 ESP 结构
-
-```powershell
+# 运行构建
 python D:\f4\mod-dev\create-follow-travel-esp.py
 ```
 
-生成的 `CrossFollow-Dev.esp` 直接放到 `Mod Organizer 2\mods\CrossFollow-Dev\` 下，MO2 即时生效（无需重启 MO2）。
+ESP 结构在 `.py` 中定义，用 `bethkit` 做二进制读写。
 
-### 一键全部重构建
+### xEdit 方式
+
+```
+MO2 右上运行 xFOEdit64.exe
+→ 右键 New File → 选 Fallout4.esm 为 Master
+→ 添加 QUST / ARMO / ALCH 等 record
+→ Ctrl+S 保存
+```
+
+---
+
+## Phase 7：在 MO2 中测试
+
+1. 确保 `$MOD_NAME` 文件夹在 `MO2\mods\` 下
+2. MO2 左侧勾选启用
+3. MO2 右上选择 `F4SE` 启动
+4. 查看 `F:\wodewendang\My Games\Fallout4\Logs\Script\Papyrus.0.log`（日志）
+5. 控制台 `sqv <quest_id>` 查看 quest 状态
+
+---
+
+## 调试流程
+
+```
+无日志 → ESP 未加载 → 检查 MO2 右侧 Plugins 列表
+"ready" 无响应 → 按键注册失败 → F4SE RegisterForKey 上限
+触发但逻辑不对 → 读 Papyrus.0.log 看 stack trace
+编译过但游戏报错 → 检查 native 函数签名是否匹配引擎
+```
+
+---
+
+## 附加工具用法
+
+### FO4Edit 查看别人的 mod
+
+```
+MO2 右上运行 xFOEdit64.exe
+→ 只勾选目标 mod → OK
+→ 展开树形结构查看 record
+```
+
+### Champollion 反编译
 
 ```powershell
-.\apply-travel-esp.bat
+# 反编译单个 .pex 看 API
+D:\f4\tools\Champollion\Champollion.exe "path\to\SomeMod.pex"
 ```
 
-## 测试
-
-1. **启动 MO2**（`D:\f4\Mod Organizer 2\ModOrganizer.exe`）
-2. 左侧列表确认 `CrossFollow-Dev` 已勾选
-3. 右上角下拉选 `F4SE`，点 **Run**
-4. 进游戏 → 读档 → 对准 NPC → 按 **L**
-
-### 查看日志
-
-每次运行后日志自动写入：
-
-```
-%USERPROFILE%\Documents\My Games\Fallout4\Logs\Script\Papyrus.0.log
-```
-
-日志实时更新，可以开着 Notepad++ 等编辑器（支持自动刷新）一边玩一边看。
-
-### 游戏内控制台
-
-```
-sqv MyMod_FollowQuest    ; 看 quest 状态和 alias 是否填充
-```
-
-## 路径自定义
-
-编辑 `config.ps1` 顶部：
+### BSArch 解包原版资源
 
 ```powershell
-$Global:F4_ROOT  = 'D:\f4\steam\steamapps\common\Fallout 4'   # FO4 安装目录
-$Global:MO2_ROOT = 'D:\f4\Mod Organizer 2'                     # MO2 目录
-$Global:TOOLS_ROOT = 'D:\f4\tools'                             # 工具目录
-$Global:MOD_NAME   = 'CrossFollow-Dev'                                # mod 名（MO2 mods 下的文件夹名）
+# 列出 ba2 内容
+D:\f4\tools\FO4Edit\BSArch64.exe "D:\f4\steam\steamapps\common\Fallout 4\Data\Fallout4 - Meshes.ba2" -l
+
+# 提取 ba2
+D:\f4\tools\FO4Edit\BSArch64.exe "source.ba2" "output_dir" -e
 ```
-
-改 `$MOD_NAME` 即可切换开发目标——这个值在整个 `mod-dev` 里是唯一的可变常量。
-
-## 常见问题
-
-| 问题 | 原因 | 解决 |
-|------|------|------|
-| `python: command not found` | 未装 Python | `winget install Python.Python.3.12` |
-| `ModuleNotFoundError: bethkit` | 未装依赖 | `pip install bethkit` |
-| `Compile failed` + 英文报错 | 语法错误 / import 路径缺失 | 看报错行号，对照 `.psc` 检查 |
-| MO2 里 F4SE 不显示 | 未配置 MO2 的 F4SE 入口 | MO2 菜单 → 齿轮 → 添加 → 选 `f4se_loader.exe` |
-| 游戏里 mod 不生效 | ESP 未加载 / PEX 不是最新 | 检查 MO2 右侧插件勾选 + 重新编译 |
-| "准星下没有 NPC" | LL_FourPlay 未安装或版本不对 | 确认 `LL_fourPlay_1_10_163.dll` 在 `Data/F4SE/Plugins/` 下 |
