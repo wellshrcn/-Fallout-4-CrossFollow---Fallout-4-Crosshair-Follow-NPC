@@ -28,12 +28,20 @@ Float Property FarFollowSpeedMult = 200.0 Auto Const
 Float Property NearFollowSpeedMult = 120.0 Auto Const
 Float Property NpcMoveThreshold = 16.0 Auto Const
 { NPC 位移大于此值视为"在移动" }
+Float Property MarkerMoveThreshold = 64.0 Auto Const
+{ marker 位移小于此值时不重定向 PathToReference，避免高频打断导致抽搐 }
+Float Property PathSpeed = 0.95 Auto Const
+{ 0.95 而非 1.0：PathToReference 边界值在部分引擎版本可能被判无效 }
 
 ActorValue _SpeedMultAv = None
 Float _LastNpcX = 0.0
 Float _LastNpcY = 0.0
 Float _LastNpcZ = 0.0
 Bool _HasNpcSample = False
+Float _LastMarkerX = 0.0
+Float _LastMarkerY = 0.0
+Float _LastMarkerZ = 0.0
+Bool _HasMarkerSample = False
 
 Float Property FollowTightDistance Auto Hidden
 Float Property FollowStopDistance Auto Hidden
@@ -48,7 +56,9 @@ EndEvent
 
 Function Bootstrap()
 	InitDistanceConstants()
-	EnsureQuestRunning()
+	If !Self.IsRunning()
+		Self.Start()
+	EndIf
 	If _Bootstrapped
 		InitFollowControls()
 		Return
@@ -57,12 +67,6 @@ Function Bootstrap()
 	RegisterForRemoteEvent(Game.GetPlayer(), "OnPlayerLoadGame")
 	InitFollowControls()
 	Debug.Trace("MyMod Follow: Bootstrap completed, keys registered", 0)
-EndFunction
-
-Function EnsureQuestRunning()
-	If !Self.IsRunning()
-		Debug.Trace("MyMod Follow: quest not running (expected auto-start)", 1)
-	EndIf
 EndFunction
 
 Function InitDistanceConstants()
@@ -204,6 +208,7 @@ Function UpdateFollowMarkerNearNpc()
 		Return
 	EndIf
 	_FollowMarker.MoveTo(_FollowTarget, 0.0, FollowYOffset, 0.0, True)
+	_FollowMarker.MoveToNearestNavmeshLocation()
 EndFunction
 
 Function ApplyFollowSpeed(Float gapToTarget)
@@ -248,6 +253,7 @@ EndFunction
 
 Function ResetNpcMoveSample()
 	_HasNpcSample = False
+	_HasMarkerSample = False
 EndFunction
 
 Float Function SampleNpcMovement()
@@ -276,6 +282,27 @@ Bool Function NpcIsMoving()
 EndFunction
 
 ; ---- 核心跟随 tick ----
+
+Float Function GetMarkerMoved()
+	If _FollowMarker == None
+		Return 0.0
+	EndIf
+	Float mx = _FollowMarker.GetPositionX()
+	Float my = _FollowMarker.GetPositionY()
+	Float mz = _FollowMarker.GetPositionZ()
+	Float moved = 999.0
+	If _HasMarkerSample
+		Float dx = mx - _LastMarkerX
+		Float dy = my - _LastMarkerY
+		Float dz = mz - _LastMarkerZ
+		moved = Math.sqrt(dx * dx + dy * dy + dz * dz)
+	EndIf
+	_LastMarkerX = mx
+	_LastMarkerY = my
+	_LastMarkerZ = mz
+	_HasMarkerSample = True
+	Return moved
+EndFunction
 
 Function FollowTick()
 	If !_IsFollowing || _FollowTarget == None
@@ -306,17 +333,31 @@ Function FollowTick()
 		_ShouldChase = False
 	EndIf
 
-	If _ShouldChase
-		ApplyFollowSpeed(gapToTarget)
-		akPlayer.PathToReference(_FollowMarker, 1.0)
+	If !_ShouldChase
+		Return
+	EndIf
+
+	ApplyFollowSpeed(gapToTarget)
+
+	Float markerMoved = GetMarkerMoved()
+	If markerMoved < MarkerMoveThreshold
+		; marker 几乎没动，说明上一次 PathToReference 的目标还新鲜，不要打断
+		Return
+	EndIf
+
+	Bool reached = akPlayer.PathToReference(_FollowMarker, PathSpeed)
+	If !reached
+		Debug.Trace("MyMod Follow: path failed, marker moved=" + markerMoved, 1)
 	EndIf
 EndFunction
 
 ; ---- 启动 / 停止 ----
 
 Function StartFollowing(Actor akTarget)
+	If !Self.IsRunning()
+		Self.Start()
+	EndIf
 	InitDistanceConstants()
-	Self.SetCurrentStageID(STAGE_FOLLOWING)
 
 	Actor akPlayer = GetPlayerActor()
 	If akPlayer == None
@@ -326,7 +367,6 @@ Function StartFollowing(Actor akTarget)
 
 	EnsureFollowMarker()
 	If _FollowMarker == None
-		Self.SetCurrentStageID(0)
 		Debug.Notification("跟随标记创建失败")
 		Return
 	EndIf
@@ -355,7 +395,6 @@ Function StopFollowing()
 	_IsFollowing = False
 	_ShouldChase = False
 	_FollowTarget = None
-	Self.SetCurrentStageID(0)
 	CancelTimer(TIMER_FOLLOW)
 	CancelTimer(TIMER_IGNORE_L)
 	EndPlayerFollowAI()

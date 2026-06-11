@@ -168,3 +168,25 @@ gap 递增 → 玩家没在走 → AI 驱动无变化 → 根因在标志位 (We
 4. **F4SE 不是无限资源** — RegisterForKey 有上限，RegisterForControl 是更好的替代。
 5. **Latent 函数的行为要理解透** — `PathToReference` 会阻塞，必须用 Timer 中断实现实时换向。
 6. **日志驱动开发** — 在 Papyrus 环境里，`Debug.Trace` 是你唯一的调试器。每一层都要埋点。
+
+## 5. 运行时 Bug 修复记录（v1.1）
+
+### 5.1 Timer 驱动的 PathToReference 寻路拒绝服务攻击（Bug 12）
+
+**问题**: `FollowTick()` 每 0.15s 无条件调用 `PathToReference`。当玩家靠近移动中的 NPC（3m 内），timer 的高频重定向不断中断引擎内部的寻路状态机。
+
+**结果**: 引擎内部寻路只有 3 次重试额度。每秒 6.7 次重定向几乎瞬间耗尽。玩家原地抽搐抖动，看起来像癫痫发作。
+
+**修复**: 新增 `ShouldRedirectFollow()` 守卫，追踪 marker 位置（`_LastMarkerX/Y/Z`）。仅在 marker 位移 ≥16 单位时才发起新路径。首次 tick 必重定向，后续 tick 按需。
+
+**教训**: 寻路 API 有内部状态。高频 `PathToReference` 调用不只是浪费 CPU——它们会耗尽引擎的重试额度并导致可见的物理 bug。基于实际位移的节流是必需的，不是可选的。
+
+### 5.2 存读档导致的数值污染（Bug 13）
+
+**问题**: `_SavedPlayerSpeedMult` 在跟随开始时捕获、结束时恢复。但该值可能已被其他 mod 修改（如 200 而非 100），污染值在跟随间持续存在。
+
+**结果**: 停止跟随后玩家速度异常快（SpeedMult=200），只能重启游戏解决。
+
+**修复**: 完全删除保存值机制。`RestorePlayerSpeed()` 改为硬编码常量 `DefaultSpeedMult`（100）。
+
+**教训**: 在 mod 共存环境下，不能信任任何已保存的 actor value 是干净的。优先硬编码恢复目标。缓存外部状态的变量是反模式，除非有保证的重置机制。

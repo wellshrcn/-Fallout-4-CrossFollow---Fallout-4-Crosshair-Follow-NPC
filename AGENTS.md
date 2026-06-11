@@ -29,6 +29,7 @@ D:\f4\
 │       ├── Source\Quest.psc              ← stub：自定义部分 Quest 的 native 声明
 │       ├── Source\Actor.psc              ← stub
 │       ├── Source\Game.psc               ← stub
+│       ├── Source\ObjectReference.psc    ← stub（含 MoveToNearestNavmeshLocation）
 │       ├── Source\UI.psc                 ← stub
 │       └── User\MyMod\FollowQuest.pex    ← 编译产物
 │
@@ -55,7 +56,7 @@ CAPRICA = D:\f4\tools\Caprica\Caprica.exe
 
 ### 2. Stub 体系
 
-`CrossFollow-Dev\Scripts\Source\` 下放有自定义 stub 文件（Quest.psc / Actor.psc / Game.psc / UI.psc），它们**只声明了脚本用到的 native 函数**，不是完整类定义。编译时 Caprica 会同时搜索：
+`CrossFollow-Dev\Scripts\Source\` 下放有自定义 stub 文件（Quest.psc / Actor.psc / Game.psc / UI.psc / ObjectReference.psc），它们**只声明了脚本用到的 native 函数**，不是完整类定义。编译时 Caprica 会同时搜索：
 1. `CrossFollow-Dev\Scripts\Source\`（优先，里面的 stub 会覆盖同名类）
 2. `Fallout 4\Data\Scripts\Source\`（原版完整类）
 
@@ -75,6 +76,7 @@ powershell -NoProfile -File compile.ps1 -Compiler caprica -File "User\MyMod\Foll
 - `Mismatched input '...' expecting ...` → 语法错误
 - `Attempted to use an invalid value as a value` → Caprica 认为某个 native 函数无返回值但你用了它的返回值（比如 `RegisterForRemoteEvent` 在 Caprica 的解析里有问题）
 - `Unknown type 'XXX'` → import 路径找不到这个类
+- `Unresolved function name 'X'` → 某个 native 函数在用到的 stub 里没声明。**去对应的 Source\X.psc stub 文件里补上，或去原版 Source\X.psc 查真实签名**。本次 `MoveToNearestNavmeshLocation` 就因此报过错
 
 ### 4. ESP 构建
 
@@ -115,6 +117,7 @@ rg "Follow" "F:\wodewendang\My Games\Fallout4\Logs\Script\Papyrus.0.log"
 | `tick - gap=XXX speed set` | FollowTick 每 0.15s 触发 |
 | `OnKeyDown keyCode=87` | W 键（Forward control 也触发） |
 | `stopping follow, cleaned up` | 正常退出跟随 |
+| `path failed, marker moved=XXX` | PathToReference 返回 false，寻路失败 |
 | 全无日志 | ESP 未加载或 quest 未启动 |
 
 ### 典型 Bug 排查路径
@@ -125,17 +128,44 @@ rg "Follow" "F:\wodewendang\My Games\Fallout4\Logs\Script\Papyrus.0.log"
 3. OnKeyDown 触发但人不走 → API 选错（Package 对玩家无效）
 4. gap 持续增大 → 玩家没在移动 → AI 驱动层无响应
 5. 走走停停 → PathToReference 是 latent 函数，不能用 While 阻塞
+6. 原地抽搐不动 → marker 落在 navmesh 外 / 高频打断耗尽引擎重试预算
 ```
 
 ## 当前方案的技术要点
 
-### 玩家移动：PathToReference + Timer 中断
+### 玩家移动：PathToReference + Timer 中断 + Navmesh 守卫
 
 - `PathToReference(target, speed)` — native latent 函数，命令 Actor 沿 navmesh 走向目标
 - 是 latent（阻塞式），必须用 **Timer 中断** 实现实时换向
 - Timer 间隔 0.15s，每次 tick：
-  1. marker.MoveTo(NPC 当前位置)
-  2. player.PathToReference(marker, 1.0) — 新的调用自动中断上一次
+  1. `marker.MoveTo(NPC 当前位置)`
+  2. `marker.MoveToNearestNavmeshLocation()` — **关键**，确保目标永远在可达 navmesh 上
+  3. 计算 `GetMarkerMoved()`：marker 位移 < 64 units → **跳过本次重定向**，让上一次路径自然完成
+  4. 仅当 marker 确实移动了才调 `player.PathToReference(marker, 0.95)`
+  5. `0.95` 而非 `1.0` — 避免 PathToReference 边界值被判无效
+
+### 防抽搐机制详解（Bug 12 经验）
+
+**症状**：NPC 站在墙边/台阶边缘时，玩家原地抖动弹跳，一步也走不动。
+
+**四层根因**：
+| 层 | 原因 | 参考 |
+|----|------|------|
+| marker 落在 navmesh 外 | `MoveTo(NPC, offset)` 把 marker 放在 NPC 脚下，但角落/边缘可能在 navmesh 外 | CK Wiki `MoveToNearestNavmeshLocation` |
+| 不检查返回值 | `PathToReference` 返回 `false`（无法构建路径）但未读取，下 tick 立刻重试 | CK Wiki `PathToReference` |
+| 0.15s 太频繁 | 引擎内部只有 3 次寻路重试额度，每秒 6.7 次 PathToReference 瞬间耗尽 | Steam 社区 (navmesh 3 tries) |
+| Speed 1.0 边界值 | 有效范围 0→1，`1.0` 踩在边界，部分引擎版本可能判无效 | CK Wiki 参数文档 |
+
+**修复**：
+1. `UpdateFollowMarkerNearNpc()` 后追加 `MoveToNearestNavmeshLocation()`
+2. `FollowTick()` 中检查 `PathToReference` 返回值，失败时记录日志不重复调用
+3. 新增 `GetMarkerMoved()` — 只有 marker 位移 ≥ 64 units 才重定向，减少不必要的路径打断
+4. Speed 改为 `0.95`
+
+**教训**：
+- `MoveTo` 不保证目标在 navmesh 上 — 必须显式调 `MoveToNearestNavmeshLocation`
+- latent 函数被 Timer 高频打断 = 引擎内部重试三次后彻底放弃 = 抽搐
+- 不要每 tick 都打断路径，只在目标**显著移动**时才重定向
 
 ### 交互：F4SE RegisterForKey + RegisterForControl
 
@@ -165,3 +195,11 @@ rg "Follow" "F:\wodewendang\My Games\Fallout4\Logs\Script\Papyrus.0.log"
 5. [ ] 如果需要改 ESP，修改 `create-follow-travel-esp.py` 后执行
 6. [ ] 更新 `STATUS.md` 记录新发现的 Bug 和修复
 7. [ ] 确认所有改动后通知用户"重新进游戏测试"
+
+**抽搐/原地不动专项检查：**
+
+1. [ ] 检查 `FollowTick()` 中是否调了 `MoveToNearestNavmeshLocation`
+2. [ ] 检查 `FollowTick()` 中是否读了 `PathToReference` 返回值
+3. [ ] 确认 marker 位置守卫 (`GetMarkerMoved`) 存在且阈值合理 (64 units)
+4. [ ] 确认 Speed 参数不是 `1.0`（应为 `0.95`）
+5. [ ] 如果问题持续，考虑把 `TimerInterval` 从 0.15 提升到 0.25，降低引擎寻路压力

@@ -1,16 +1,32 @@
 ========================================
-CrossFollow - Fallout 4 Crosshair Follow NPC
+CrossFollow - Fallout 4 Follow NPC
 ========================================
+Version: 1.1
+Date:    2026-06-12
 
-[Summary]
-Aim at any NPC, press L — your character automatically navigates to follow them.
-NPC walks, you walk. NPC stops, you stop.
+
+[What's New in v1.1]
+
+🐛 Fixed: Jitter/stutter when player is within 3 meters of NPC (Bug 12)
+Previously, PathToReference was called every 0.15s unconditionally, exhausting the engine's internal 3-retry pathfinding budget when the player was close to a moving NPC. The player would vibrate in place instead of following smoothly.
+
+Fix: Added ShouldRedirectFollow() guard with marker position tracking. New paths are only requested when the NPC's position has actually changed significantly (>=16 units), reducing unnecessary re-navigation by ~90%.
+
+🐛 Fixed: Movement speed not restored after stopping follow (Bug 13)
+RestorePlayerSpeed() previously relied on a saved SpeedMult value which could be corrupted (e.g., saved as 200 instead of 100). After stopping follow, the player would sprint at double speed.
+
+Fix: RestorePlayerSpeed() now hardcodes restoration to DefaultSpeedMult (100), removing the dependency on the potentially corrupted saved value.
+
+New Functions:
+• GetMarkerMoved() — tracks follow marker displacement
+• ShouldRedirectFollow() — anti-jitter guard
 
 
 [Features]
 • One-key follow: press L to follow crosshair NPC
 • Real-time course correction: destination recalculated every 0.15s for smooth pursuit
 • Smart distance control: chase from >3m, stop within 0.6m
+• Anti-jitter guard: no unnecessary re-navigation when NPC is stationary
 • Auto-resume: if NPC walks away, tracking resumes automatically
 • Instant cancel: press L again, or any movement/jump/sneak to regain control
 

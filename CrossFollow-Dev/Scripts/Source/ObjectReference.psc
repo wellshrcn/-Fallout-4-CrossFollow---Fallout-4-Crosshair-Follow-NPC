@@ -9,6 +9,7 @@ Float Function GetAngleY() Native
 Float Function GetAngleZ() Native
 Float Function GetValue(ActorValue akAV) Native
 Function MoveTo(ObjectReference akTarget, float afXOffset = 0.0, float afYOffset = 0.0, float afZOffset = 0.0, bool abMatchRotation = false) Native
+Function MoveToNearestNavmeshLocation() Native
 Function SetPosition(float afX, float afY, float afZ) Native
 Function SetValue(ActorValue akAV, float afValue) Native
 Function TranslateTo(float afX, float afY, float afZ, float afXAngle, float afYAngle, float afZAngle, float afSpeed, float afMaxRotationSpeed = 0.0) Native

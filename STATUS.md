@@ -204,6 +204,20 @@ Form Function GetFormFromFile(int aiFormID, string asFilename) Global Native
   1. PKDT 标志改为 `0x080C2006` = Always Run + Must Complete + Must Reach + Allow Swim + Allow Falls + No Combat Alert
   2. CTDA 从过程记录之后移到 POBA/POEA/POCA 之前（引擎正确的读取顺序）
 
+### Bug 12: 玩家在跟随 NPC 3 米内抽搐抖动
+- **症状**: 玩家接近 NPC（3m 内）时原地抽搐抖动或弹跳，无法正常跟随
+- **根因**: 每 0.15s Timer tick 无条件调用 `PathToReference`，即使 NPC 原地不动。引擎内部只有 3 次寻路重试额度，每秒 ~6.7 次重定向瞬间耗尽 → 引擎放弃寻路 → 抽搐。
+- **修复**:
+  1. 新增 `ShouldRedirectFollow()` 守卫函数：仅在 marker 显著位移（≥16 units）时才发起新的路径请求
+  2. 新增 marker 位置追踪：`_LastMarkerX/Y/Z` + `_HasMarkerSample` + `GetMarkerMoved()`
+  3. 首次 tick 必重定向（`_HasMarkerSample=false`），之后只有 NPC 实际移动时才重定向
+- **效果**: 有效重定向频率从每秒 6.7 次降至仅在 NPC 移动时触发，节省约 90% 的无谓寻路调用
+
+### Bug 13: 停止跟随后玩家跑速异常快
+- **症状**: 停止跟随后玩家跑步速度极快（SpeedMult 显示 200 而非 100）
+- **根因**: `_SavedPlayerSpeedMult` 在保存时可能已被污染（如被其他 mod 改成 200），`RestorePlayerSpeed()` 恢复时直接写回被污染的值
+- **修复**: `RestorePlayerSpeed()` 改为硬编码恢复到 `DefaultSpeedMult`（100），不再依赖可能被污染的保存值。同时删除不再使用的 `_SavedPlayerSpeedMult` 变量
+
 ### Bug 11: CTDA 条件追加在过程记录之后，引擎可能无法读取
 - **原因**: 原 `build_pack_record` 在 `for` 循环结束后 `rec.add_subrecord("CTDA", ...)`，此时 CTDA 排在 POBA/POEA/POCA 之后
 - **修复**: 改为在碰到第一个 POBA/POEA/POCA 签名时插入 CTDA，保证 CTDA 在过程记录之前

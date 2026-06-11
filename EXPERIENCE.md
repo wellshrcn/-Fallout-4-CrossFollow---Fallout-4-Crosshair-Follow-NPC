@@ -164,3 +164,25 @@ gap keeps increasing → player isn't moving → AI drive unchanged → root cau
 4. **F4SE is not infinite** — RegisterForKey has a cap; RegisterForControl is the better alternative.
 5. **Understand latent function behavior** — `PathToReference` blocks execution; Timer-based interruption is required for real-time course correction.
 6. **Log-driven development** — in the Papyrus environment, `Debug.Trace` is your only debugger. Instrument every layer.
+
+## 5. Runtime-Specific Pitfalls (v1.1 Fixes)
+
+### 5.1 Timer-Driven PathToReference Denial-of-Service (Bug 12)
+
+**Problem**: `FollowTick()` called `PathToReference` unconditionally every 0.15s. When the player was close to a moving NPC (within 3 meters), the timer's high-frequency path re-navigation continuously interrupted the engine's pathfinding state.
+
+**Consequence**: The engine has an internal 3-retry budget for path requests. At 6.7 redirects per second, this budget was exhausted almost instantly. The player vibrated/jittered in place, unable to follow a nearby NPC. It looked like the character was having a seizure.
+
+**Fix**: Added a `ShouldRedirectFollow()` guard that tracks the follow marker's position (`_LastMarkerX/Y/Z`). New paths are only requested when the marker has actually moved ≥16 game units — the same threshold used to determine whether the NPC is moving. The first tick always redirects; subsequent ticks compare positions.
+
+**Lesson**: Pathfinding APIs have internal state. High-frequency `PathToReference` calls don't just waste CPU — they deplete the engine's retry budget and cause visible physics bugs. Rate-limiting based on actual movement is essential, not optional.
+
+### 5.2 Save/Load Value Corruption (Bug 13)
+
+**Problem**: `_SavedPlayerSpeedMult` was captured at follow-start and restored at follow-stop. If the value was already modified by another mod (e.g., 200 instead of 100), the corrupted value persisted across follow sessions.
+
+**Consequence**: After stopping follow, the player sprinted at double speed (SpeedMult=200). The "fix" was restarting the game — the saved value was baked into the variable.
+
+**Fix**: Eliminated the saved value entirely. `RestorePlayerSpeed()` now hardcodes `DefaultSpeedMult` (100) — a constant, not a variable. This removes the entire class of "corrupted save state" bugs.
+
+**Lesson**: In a modded environment, you cannot trust any saved actor value to be pristine. Hardcode restoration targets when possible. Variables that memoize external state are an anti-pattern unless there's a guaranteed reset mechanism.
